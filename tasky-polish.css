@@ -1721,6 +1721,13 @@ button:not(:disabled):active {
    -------------------------------------------------------------------------- */
 .tasky-notif-bell {
   position: relative !important;
+  overflow: visible !important;
+  z-index: 2;
+}
+
+.tasky-notif-bell::before,
+.tasky-notif-bell::after {
+  display: none !important;
 }
 
 .tasky-notif-bell.is-ringing svg {
@@ -1728,21 +1735,25 @@ button:not(:disabled):active {
 }
 
 .tasky-notif-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 18px;
-  height: 18px;
+  position: absolute !important;
+  top: -5px !important;
+  right: -5px !important;
+  z-index: 10 !important;
+  min-width: 19px;
+  height: 19px;
   padding: 0 5px;
   border-radius: 999px;
   background: linear-gradient(135deg, #f43f5e, #e11d48);
   color: #ffffff;
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   font-weight: 800;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 10px rgba(244, 63, 94, 0.42);
+  border: 2px solid var(--card-bg, #ffffff);
+  box-shadow: 0 3px 10px rgba(244, 63, 94, 0.45);
+  pointer-events: none;
 }
 
 .tasky-collab-dialog {
