@@ -810,7 +810,7 @@ function applyCollaboratorUpdateToOwnerBox(sbox) {
 function getWorkspaceOwnerUid(workspaceId) {
   const ws = String(workspaceId || "").trim().toLowerCase();
   if (!ws) return "";
-  const match = FAMILY_MEMBERS.find(m => String(m.workspace || "").toLowerCase() === ws);
+  const match = FAMILY_DIRECTORY.find(m => String(m.workspace || "").toLowerCase() === ws);
   return match ? match.uid : "";
 }
 
