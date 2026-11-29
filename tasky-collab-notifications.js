@@ -807,14 +807,32 @@ function applyCollaboratorUpdateToOwnerBox(sbox) {
   }));
 }
 
+function getWorkspaceOwnerUid(workspaceId) {
+  const ws = String(workspaceId || "").trim().toLowerCase();
+  if (!ws) return "";
+  const match = FAMILY_MEMBERS.find(m => String(m.workspace || "").toLowerCase() === ws);
+  return match ? match.uid : "";
+}
+
 // Renderizar casillas compartidas ÚNICAMENTE para quienes fueron invitados (NO duplicar al dueño)
+// y SOLO cuando el titular del espacio activo (ej. Leah en Tasky Leah) forma parte de memberUids.
 function renderSharedBoxesSection() {
   const boxesContainer = document.getElementById("boxes-container");
   if (!boxesContainer || !boxesContainer.parentElement) return;
 
   let section = document.getElementById("tasky-shared-boxes-section");
+  const workspaceOwnerUid = getWorkspaceOwnerUid(currentWorkspaceId);
   const guestSharedBoxes = Array.from(sharedBoxesById.values())
-    .filter(b => b && Array.isArray(b.memberUids) && b.memberUids.includes(currentUid) && !isOwnedInCurrentWorkspace(b))
+    .filter((b) => {
+      if (!b || !Array.isArray(b.memberUids)) return false;
+      if (!b.memberUids.includes(currentUid)) return false;
+      if (workspaceOwnerUid && !b.memberUids.includes(workspaceOwnerUid)) return false;
+      if (isOwnedInCurrentWorkspace(b)) return false;
+      if (b.ownerUid === currentUid && String(b.sourceWorkspace || "") !== String(currentWorkspaceId || "")) {
+        if (!workspaceOwnerUid || workspaceOwnerUid === currentUid) return false;
+      }
+      return true;
+    })
     .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
 
   if (!guestSharedBoxes.length) {
