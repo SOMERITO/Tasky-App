@@ -2977,9 +2977,12 @@
   function mergeFocusPlanData(leftRaw, rightRaw, leftTasks = [], rightTasks = []) {
     const left = normalizeFocusPlanData(leftRaw, leftTasks);
     const right = normalizeFocusPlanData(rightRaw, rightTasks);
-    if (!left.date) return right;
-    if (!right.date) return left;
-    if (left.date !== right.date) return left.date > right.date ? left : right;
+  if (!left.date && Object.keys(left.byBox).length === 0) return right;
+  if (!right.date && Object.keys(right.byBox).length === 0) return left;
+
+  // Las prioridades P1/P2/P3 persisten entre días: fusionar por casilla según updatedAt
+  // en lugar de descartar todo el plan de un día anterior cuando el otro dispositivo tiene fecha nueva vacía.
+  const mergedDate = left.date >= right.date ? (left.date || right.date) : right.date;
 
     const byBox = {};
     const boxIds = new Set([...Object.keys(left.byBox), ...Object.keys(right.byBox)]);
@@ -2990,7 +2993,7 @@
       else byBox[boxId] = Number(b.updatedAt || 0) > Number(a.updatedAt || 0) ? b : a;
     });
     return {
-      date: left.date,
+    date: mergedDate,
       byBox,
       updatedAt: Math.max(Number(left.updatedAt) || 0, Number(right.updatedAt) || 0)
     };
@@ -6743,9 +6746,19 @@ function isTaskDuplicateWithinBox(task) {
   function getFocusPlanForToday() {
     const normalized = normalizeFocusPlanData(appState.data.focusPlan, appState.data.tasks);
     const today = getTodayISO();
-    let plan = normalized.date === today
-      ? normalized
-      : { date: today, byBox: {}, updatedAt: 0 };
+  const carriedAcrossDay = Boolean(
+    normalized.date &&
+    normalized.date !== today &&
+    Object.keys(normalized.byBox || {}).length > 0
+  );
+  // Conservar las prioridades P1/P2/P3 de tareas pendientes aunque pase el día.
+  let plan = normalized.date === today
+    ? normalized
+    : {
+        date: today,
+        byBox: { ...(normalized.byBox || {}) },
+        updatedAt: Number(normalized.updatedAt) || 0
+      };
 
     // A task moved to a future date keeps its assigned P1/P2/P3 level.
     // When that date arrives, restore it into that day's plan and close any priority gaps.
@@ -6793,13 +6806,19 @@ function isTaskDuplicateWithinBox(task) {
     });
 
     const boxesNeedingCompaction = new Set([...changedBoxIds, ...hydratedBoxIds]);
-    if (boxesNeedingCompaction.size > 0) {
-      boxesNeedingCompaction.forEach(boxId => {
-        byBox[boxId].priorities = compactFocusPriorityGroups(byBox[boxId].priorities);
-      });
-      plan = { date: today, byBox, updatedAt: Date.now() };
-      appState.data.focusPlan = plan;
-    }
+  if (boxesNeedingCompaction.size > 0 || carriedAcrossDay) {
+    boxesNeedingCompaction.forEach(boxId => {
+      byBox[boxId].priorities = compactFocusPriorityGroups(byBox[boxId].priorities);
+    });
+    plan = {
+      date: today,
+      byBox,
+      updatedAt: boxesNeedingCompaction.size > 0
+        ? Date.now()
+        : (Number(plan.updatedAt) || Date.now())
+    };
+    appState.data.focusPlan = plan;
+  }
     return plan;
   }
 
@@ -14137,7 +14156,11 @@ function createTaskRowElement(task, box, showOriginBox = false) {
     appState.firebaseConfig.docPath = "workspaces/" + activeWorkspaceId + "/shared/main";
     appState.firebaseConfig.databaseURL = "";
     appState.cloudChannel = "tasky_workspace_" + activeWorkspaceId;
+  // Solo ejecutar el rollover antes de sincronizar si no hay red/nube activa.
+  // En modo nube, primero descargamos Firestore para no resucitar tareas viejas desde caché local del celular.
+  if (!isCloudNetworkAllowed()) {
     cleanupCompletedTasksFromPreviousDays();
+  }
     // The midnight timeout and focus/visibility handlers cover date rollover.
     // Do not poll cleanup every 5 seconds: it can trigger repeated board renders.
     scheduleExactMidnightRollover();
@@ -14163,9 +14186,10 @@ function createTaskRowElement(task, box, showOriginBox = false) {
     // Initial sync, real-time updates, and a quiet recovery poll for mobile WebViews.
     // Incoming shared snapshots never contain the two adult-only modules.
     if (!isLeahAdultWorkspace() || privateModulesReady) {
-      pullCloudSync(false).finally(() => {
-        startTodayBirthdayPopupScheduler();
-      });
+    pullCloudSync(false).finally(() => {
+      cleanupCompletedTasksFromPreviousDays();
+      startTodayBirthdayPopupScheduler();
+    });
       startCloudSyncStream();
       startCloudSyncRecovery();
     } else {
