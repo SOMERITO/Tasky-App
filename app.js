@@ -7438,6 +7438,16 @@ function isTaskDuplicateWithinBox(task) {
         visibleTasks = doneBoxTasks.filter(t =>
           matchesSearch(t, box.name) || String(t.id) === String(appState.focusRevealTaskId || "")
         );
+      } else if (appState.activeTab === "today") {
+        // En la pestaña "Para hoy" excluir siempre las tareas sin fecha límite.
+        visibleTasks = pendingBoxTasks.filter(t =>
+          !t.noDeadline &&
+          (
+            (isCountedAsPending(t) && isTaskForToday(t)) ||
+            String(t.id) === String(appState.focusRevealTaskId || "")
+          ) &&
+          matchesSearch(t, box.name)
+        );
       } else {
         visibleTasks = pendingBoxTasks.filter(t =>
           (
@@ -7462,6 +7472,7 @@ function isTaskDuplicateWithinBox(task) {
       });
 
       if (appState.taskStatusFilter !== "all" && visibleTasks.length === 0) return;
+      if (appState.activeTab === "today" && visibleTasks.length === 0) return;
       if (appState.searchQuery && visibleTasks.length === 0 && !normalizeTaskSearchText(box.name).includes(normalizeTaskSearchText(appState.searchQuery))) {
         return;
       }
@@ -7540,7 +7551,9 @@ function isTaskDuplicateWithinBox(task) {
 
       // The blue square shows unfinished tasks registered in this Casilla, including no-deadline references.
       // Daily progress and the top indicators continue to use todayInBox only.
-      const registeredPendingInBox = todayInBox.length + noDeadlineVisibleInBox.length;
+      const registeredPendingInBox = appState.activeTab === "today"
+        ? todayInBox.length
+        : (todayInBox.length + noDeadlineVisibleInBox.length);
       const countSquareClass = registeredPendingInBox === 0
         ? "box-pending-count-box zero-count"
         : "box-pending-count-box";
