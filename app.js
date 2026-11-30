@@ -7276,6 +7276,38 @@ function isTaskDuplicateWithinBox(task) {
     showToast(shouldCollapse ? "Todas las casillas se plegaron" : "Todas las casillas se desplegaron");
   }
 
+const INLINE_DRAFTS_STORAGE_KEY = "tasky:inline-drafts";
+
+function getInlineDraftsMap() {
+  if (!appState.inlineDrafts || typeof appState.inlineDrafts !== "object") {
+    let restored = {};
+    try {
+      const raw = window.sessionStorage.getItem(INLINE_DRAFTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) restored = parsed;
+      }
+    } catch (_) {}
+    appState.inlineDrafts = restored;
+  }
+  return appState.inlineDrafts;
+}
+
+function persistInlineDraftsMap() {
+  try {
+    window.sessionStorage.setItem(INLINE_DRAFTS_STORAGE_KEY, JSON.stringify(getInlineDraftsMap()));
+  } catch (_) {}
+}
+
+function clearInlineDraft(boxId) {
+  const drafts = getInlineDraftsMap();
+  const key = String(boxId || "");
+  if (key && Object.prototype.hasOwnProperty.call(drafts, key)) {
+    delete drafts[key];
+    persistInlineDraftsMap();
+  }
+}
+
   function renderBoard() {
     applyLeahChildTaskProjection();
     expandLegacyNoDeadlineBoxesOnce();
@@ -7285,6 +7317,29 @@ function isTaskDuplicateWithinBox(task) {
     updateMetrics();
     const container = document.getElementById("boxes-container");
     if (!container) return;
+  // Preservar borradores abiertos de "+ Añadir tarea" antes de reconstruir el tablero
+  // (por ejemplo al volver de otra pestaña o al recibir sincronización en vivo).
+  const draftsBeforeRender = getInlineDraftsMap();
+  container.querySelectorAll(".inline-add-form.open").forEach(formEl => {
+    const formBoxId = String(formEl.dataset.boxForm || "");
+    const inp = formEl.querySelector(".inline-add-input");
+    const noDl = formEl.querySelector(".inline-add-no-deadline");
+    if (!formBoxId || !inp) return;
+    const val = String(inp.value || "");
+    const hadFocus = document.activeElement === inp;
+    if (val.length > 0 || (noDl && noDl.checked)) {
+      draftsBeforeRender[formBoxId] = {
+        text: val,
+        noDeadline: Boolean(noDl && noDl.checked),
+        selectionStart: typeof inp.selectionStart === "number" ? inp.selectionStart : val.length,
+        selectionEnd: typeof inp.selectionEnd === "number" ? inp.selectionEnd : val.length,
+        hadFocus
+      };
+    } else if (Object.prototype.hasOwnProperty.call(draftsBeforeRender, formBoxId)) {
+      delete draftsBeforeRender[formBoxId];
+    }
+  });
+  persistInlineDraftsMap();
     container.innerHTML = "";
 
     const activeSmartFilter = appState.taskStatusFilter || "all";
@@ -7867,6 +7922,7 @@ function isTaskDuplicateWithinBox(task) {
         suggestionsBox.classList.remove("open");
         suggestionsBox.innerHTML = "";
         addBarBtn.style.display = "flex";
+        clearInlineDraft(box.id);
         inlineInput.value = "";
         resizeInlineInput();
         inlineInput.blur();
@@ -8039,6 +8095,7 @@ function isTaskDuplicateWithinBox(task) {
               });
             }
             appState.keepInlineAddOpenBoxId = options.closeAfterSave ? null : box.id;
+            clearInlineDraft(box.id);
             inlineInput.value = "";
             resizeInlineInput();
             suggestionsBox.classList.remove("open");
@@ -8088,6 +8145,7 @@ function isTaskDuplicateWithinBox(task) {
         });
 
         appState.keepInlineAddOpenBoxId = options.closeAfterSave ? null : box.id;
+        clearInlineDraft(box.id);
         inlineInput.value = "";
         resizeInlineInput();
         suggestionsBox.classList.remove("open");
@@ -8115,6 +8173,26 @@ function isTaskDuplicateWithinBox(task) {
         saveInlineTask(pastedText, { closeAfterSave: true });
       });
 
+      function syncInlineDraft() {
+        const drafts = getInlineDraftsMap();
+        const key = String(box.id);
+        const val = String(inlineInput.value || "");
+        const noDl = Boolean(inlineNoDeadlineInput && inlineNoDeadlineInput.checked);
+        if (val.length > 0 || noDl) {
+          drafts[key] = {
+            text: val,
+            noDeadline: noDl,
+            selectionStart: typeof inlineInput.selectionStart === "number" ? inlineInput.selectionStart : val.length,
+            selectionEnd: typeof inlineInput.selectionEnd === "number" ? inlineInput.selectionEnd : val.length,
+            hadFocus: document.activeElement === inlineInput
+          };
+        } else {
+          delete drafts[key];
+        }
+        persistInlineDraftsMap();
+      }
+      inlineInput.addEventListener("input", syncInlineDraft);
+      if (inlineNoDeadlineInput) inlineNoDeadlineInput.addEventListener("change", syncInlineDraft);
       inlineInput.addEventListener("input", () => {
         resizeInlineInput();
         renderInlineSuggestions();
@@ -8218,16 +8296,34 @@ function isTaskDuplicateWithinBox(task) {
         listEl.appendChild(createTaskRowElement(task, box));
       });
 
-      if (appState.keepInlineAddOpenBoxId === box.id) {
+      const savedInlineDraft = getInlineDraftsMap()[String(box.id)];
+      const hasSavedDraft = Boolean(savedInlineDraft && (savedInlineDraft.text || savedInlineDraft.noDeadline));
+      if (appState.keepInlineAddOpenBoxId === box.id || hasSavedDraft) {
         addBarBtn.style.display = "none";
         inlineForm.classList.add("open");
+        if (savedInlineDraft) {
+          if (typeof savedInlineDraft.text === "string" && savedInlineDraft.text.length > 0) {
+            inlineInput.value = savedInlineDraft.text;
+          }
+          if (inlineNoDeadlineInput) {
+            inlineNoDeadlineInput.checked = Boolean(savedInlineDraft.noDeadline);
+          }
+        }
         setTimeout(() => {
-          inlineInput.focus();
           resizeInlineInput();
-          inlineForm.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          if (appState.keepInlineAddOpenBoxId === box.id || (savedInlineDraft && savedInlineDraft.hadFocus)) {
+            inlineInput.focus();
+            if (savedInlineDraft && typeof savedInlineDraft.selectionStart === "number") {
+              try {
+                inlineInput.setSelectionRange(savedInlineDraft.selectionStart, savedInlineDraft.selectionEnd);
+              } catch (_) {}
+            }
+            if (appState.keepInlineAddOpenBoxId === box.id && !hasSavedDraft) {
+              inlineForm.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            }
+          }
         }, 30);
       }
-
       container.appendChild(card);
     }
 
@@ -12969,6 +13065,7 @@ function createTaskRowElement(task, box, showOriginBox = false) {
         if (openForms.length > 0) {
           appState.keepInlineAddOpenBoxId = null;
           openForms.forEach(formEl => {
+            clearInlineDraft(formEl.dataset.boxForm);
             formEl.classList.remove("open");
             const cardEl = formEl.closest(".box-card");
             if (cardEl) {
