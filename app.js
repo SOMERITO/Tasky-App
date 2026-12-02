@@ -6080,6 +6080,7 @@ return;
   }
 
   function isTaskOverdue(task) {
+    if (isTaskRescheduledFuture(task)) return false;
     const today = getTodayISO();
     const deadlineDate = getTaskDeadlineDate(task);
     // Moving an overdue task to today temporarily clears the overdue state for today.
@@ -8604,6 +8605,12 @@ function clearInlineDraft(boxId) {
       task.dueDate = tomorrowIso;
       task.isRescheduled = true;
       task.rescheduledCount = (task.rescheduledCount || 0) + 1;
+      if (task.deadlineDate && String(task.deadlineDate).slice(0, 10) < tomorrowIso) {
+        task.deadlineDate = tomorrowIso;
+      }
+      delete task.overdueSince;
+      delete task.overdueCarryDate;
+      task.updatedAt = Date.now();
     });
 
     playUiSound("reschedule");
@@ -9057,9 +9064,16 @@ function clearInlineDraft(boxId) {
           break;
         }
         pushUndoSnapshot(`Pasar para mañana: ${task.title}`);
-        task.dueDate = addDaysISO(getTodayISO(), 1);
+        const tomorrowIso = addDaysISO(getTodayISO(), 1);
+        task.dueDate = tomorrowIso;
         task.isRescheduled = true;
         task.rescheduledCount = (task.rescheduledCount || 0) + 1;
+        if (task.deadlineDate && String(task.deadlineDate).slice(0, 10) < tomorrowIso) {
+          task.deadlineDate = tomorrowIso;
+        }
+        delete task.overdueSince;
+        delete task.overdueCarryDate;
+        task.updatedAt = Date.now();
         playUiSound("reschedule");
         saveData(true, `Pasó para mañana: ${task.title}`);
         renderBoardPreservingScroll();
@@ -9706,6 +9720,12 @@ function createTaskRowElement(task, box, showOriginBox = false) {
       task.dueDate = tomorrowIso;
       task.isRescheduled = true;
       task.rescheduledCount = (task.rescheduledCount || 0) + 1;
+      if (task.deadlineDate && String(task.deadlineDate).slice(0, 10) < tomorrowIso) {
+        task.deadlineDate = tomorrowIso;
+      }
+      delete task.overdueSince;
+      delete task.overdueCarryDate;
+      task.updatedAt = Date.now();
       saveData(true, `Pasó para mañana: ${task.title}`);
       renderBoardPreservingScroll();
       showToast("Pasada para mañana ☀️");
@@ -11620,6 +11640,11 @@ function createTaskRowElement(task, box, showOriginBox = false) {
           task.dueDate = newDateIso;
           task.isRescheduled = true;
           task.rescheduledCount = (task.rescheduledCount || 0) + 1;
+          if (task.deadlineDate && String(task.deadlineDate).slice(0, 10) < newDateIso) {
+            task.deadlineDate = newDateIso;
+          }
+          delete task.overdueSince;
+          delete task.overdueCarryDate;
         }
       }
       task.updatedAt = Date.now();
