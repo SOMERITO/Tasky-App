@@ -2231,8 +2231,14 @@
     const overdueUtc = Date.UTC(overdueParts[0], overdueParts[1] - 1, overdueParts[2]);
     const daysOverdue = Math.round((todayUtc - overdueUtc) / 86400000);
 
-    if (daysOverdue === 1) return "Ayer";
-    if (daysOverdue > 1) return `Hace ${daysOverdue} días`;
+  const localOverdueDate = new Date(overdueParts[0], overdueParts[1] - 1, overdueParts[2]);
+  const dayName = !isNaN(localOverdueDate.getTime()) ? DAY_FULL_NAMES[localOverdueDate.getDay()] : "";
+  const dd = String(overdueParts[2]).padStart(2, "0");
+  const mm = String(overdueParts[1]).padStart(2, "0");
+  const dayDatePrefix = dayName ? `${dayName} ${dd}/${mm}` : `${dd}/${mm}`;
+
+  if (daysOverdue === 1) return `${dayDatePrefix} · Ayer`;
+  if (daysOverdue > 1) return `${dayDatePrefix} · Hace ${daysOverdue} días`;
     return formatSpanishDateLong(overdueDate);
   }
 
