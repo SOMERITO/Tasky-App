@@ -2191,3 +2191,239 @@ button:not(:disabled):active {
   background: linear-gradient(135deg, #f43f5e, #e11d48) !important;
   box-shadow: 0 8px 20px rgba(244, 63, 94, 0.28) !important;
 }
+/* --------------------------------------------------------------------------
+   16. Pop-up profesional de invitaciones pendientes a casillas compartidas
+   -------------------------------------------------------------------------- */
+.tasky-invite-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.46);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.tasky-invite-popup-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tasky-invite-popup-card {
+  width: 100%;
+  max-width: 470px;
+  max-height: min(84vh, 620px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 22px 18px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  transform: translateY(14px) scale(0.97);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tasky-invite-popup-backdrop.is-open .tasky-invite-popup-card {
+  transform: translateY(0) scale(1);
+}
+
+.tasky-invite-popup-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.tasky-invite-popup-icon {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(168, 85, 247, 0.18));
+  border: 1px solid rgba(99, 102, 241, 0.24);
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.16);
+}
+
+.tasky-invite-popup-title {
+  margin: 0 0 4px;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text, #0f172a);
+  letter-spacing: -0.01em;
+}
+
+.tasky-invite-popup-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-secondary, #475569);
+}
+
+.tasky-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.tasky-invite-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: var(--surface-muted, #f8fafc);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.tasky-invite-item:hover {
+  border-color: rgba(99, 102, 241, 0.28);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.tasky-invite-item-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tasky-invite-box-name {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text, #0f172a);
+  margin-bottom: 3px;
+  word-break: break-word;
+}
+
+.tasky-invite-box-meta {
+  font-size: 0.80rem;
+  color: var(--text-secondary, #475569);
+  line-height: 1.35;
+}
+
+.tasky-invite-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.tasky-invite-accept-btn,
+.tasky-invite-reject-btn,
+.tasky-invite-later-btn {
+  border: none;
+  border-radius: 11px;
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+}
+
+.tasky-invite-accept-btn {
+  padding: 9px 14px;
+  font-size: 0.82rem;
+  color: #ffffff;
+  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.28);
+}
+
+.tasky-invite-accept-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 20px rgba(79, 70, 229, 0.36);
+}
+
+.tasky-invite-reject-btn {
+  padding: 9px 12px;
+  font-size: 0.80rem;
+  color: #e11d48;
+  background: rgba(244, 63, 94, 0.10);
+}
+
+.tasky-invite-reject-btn:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.18);
+  transform: translateY(-1px);
+}
+
+.tasky-invite-accept-btn:disabled,
+.tasky-invite-reject-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+  transform: none;
+}
+
+.tasky-invite-popup-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.tasky-invite-later-btn {
+  padding: 9px 16px;
+  font-size: 0.83rem;
+  color: var(--text-secondary, #475569);
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.tasky-invite-later-btn:hover {
+  background: rgba(15, 23, 42, 0.11);
+}
+
+html[data-theme="dark"] .tasky-invite-popup-card {
+  background: rgba(22, 27, 46, 0.96);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme="dark"] .tasky-invite-item {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-theme="dark"] .tasky-invite-later-btn {
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .tasky-invite-later-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+@media (max-width: 640px) {
+  .tasky-invite-popup-card {
+    padding: 18px 16px 14px;
+    border-radius: 20px;
+  }
+
+  .tasky-invite-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tasky-invite-item-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .tasky-invite-accept-btn,
+  .tasky-invite-reject-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+
+  .tasky-invite-later-btn {
+    min-height: 42px;
+  }
+}
