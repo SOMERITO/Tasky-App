@@ -45,6 +45,8 @@ let knownNotifIds = new Set();
 let notifInitialLoaded = false;
 let lastAppliedSharedVersion = new Map();
 let ownerPushTimers = new Map();
+let dismissedInviteIdsThisSession = new Set();
+let invitesPopupTimer = null;
 
 function escapeHtml(str) {
   return String(str || "")
@@ -506,6 +508,207 @@ async function respondToSharedInvite(notif, accept) {
     console.error("[Tasky Collab] Error respondiendo invitación:", err);
     showInAppBanner("No se pudo procesar la invitación. Intenta de nuevo.", true);
   }
+}
+
+async function respondToSharedBoxInvite(sbox, accept) {
+  if (!currentUid || !sbox || !sbox.id) return;
+  try {
+    const boxRef = doc(db, "shared_boxes", sbox.id);
+    if (accept) {
+      await updateDoc(boxRef, {
+        memberUids: arrayUnion(currentUid),
+        invitedUids: arrayRemove(currentUid),
+        updatedAt: Date.now(),
+        updatedByUid: currentUid,
+        updatedByName: currentName
+      });
+    } else {
+      await updateDoc(boxRef, {
+        invitedUids: arrayRemove(currentUid),
+        updatedAt: Date.now(),
+        updatedByUid: currentUid,
+        updatedByName: currentName
+      });
+    }
+
+    const matchingNotifs = (notificationsList || []).filter(
+      n => n && n.type === "shared_box_invite" && n.sharedBoxId === sbox.id && n.status === "pending"
+    );
+    await Promise.all(matchingNotifs.map(n =>
+      updateDoc(doc(db, "user_notifications", currentUid, "items", n.id), {
+        status: accept ? "accepted" : "rejected",
+        read: true
+      }).catch(() => {})
+    ));
+
+    if (sbox.ownerUid && sbox.ownerUid !== currentUid) {
+      await sendUserNotification(sbox.ownerUid, {
+        type: "shared_box_accepted",
+        title: accept ? `🎉 ${currentName} aceptó la casilla compartida` : `${currentName} rechazó la invitación`,
+        body: accept
+          ? `Ahora ambos comparten «${sbox.name || "casilla compartida"}» y recibirás avisos cuando haga cambios.`
+          : `No se unió a «${sbox.name || "casilla compartida"}».`,
+        sharedBoxId: sbox.id,
+        sharedBoxName: sbox.name,
+        status: "info"
+      });
+    }
+
+    dismissedInviteIdsThisSession.delete(sbox.id);
+    showInAppBanner(accept ? `¡Casilla «${sbox.name}» agregada a tu tablero!` : `Invitación a «${sbox.name}» rechazada`);
+  } catch (err) {
+    console.error("[Tasky Collab] Error respondiendo invitación desde pop-up:", err);
+    showInAppBanner("No se pudo procesar la invitación. Intenta de nuevo.", true);
+  }
+}
+
+let invitesPopupEscHandler = null;
+
+function closePendingInvitesPopup() {
+  if (invitesPopupTimer) {
+    window.clearTimeout(invitesPopupTimer);
+    invitesPopupTimer = null;
+  }
+  if (invitesPopupEscHandler) {
+    document.removeEventListener("keydown", invitesPopupEscHandler);
+    invitesPopupEscHandler = null;
+  }
+  const existing = document.getElementById("tasky-invites-popup");
+  if (!existing) return;
+  existing.classList.remove("is-open");
+  window.setTimeout(() => {
+    const el = document.getElementById("tasky-invites-popup");
+    if (el && !el.classList.contains("is-open")) el.remove();
+  }, 190);
+}
+
+function getPendingInviteBoxes() {
+  return Array.from(sharedBoxesById.values())
+    .filter((b) =>
+      b &&
+      Array.isArray(b.invitedUids) &&
+      b.invitedUids.includes(currentUid) &&
+      !dismissedInviteIdsThisSession.has(b.id)
+    )
+    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+}
+
+function dismissCurrentInvitesPopup() {
+  getPendingInviteBoxes().forEach(b => dismissedInviteIdsThisSession.add(b.id));
+  closePendingInvitesPopup();
+}
+
+function maybeShowPendingInvitesPopup() {
+  if (!currentUid) {
+    closePendingInvitesPopup();
+    return;
+  }
+  // Solo mostrar el pop-up de invitaciones cuando el usuario está en su propio espacio.
+  const wsOwner = getWorkspaceOwnerUid(currentWorkspaceId);
+  if (wsOwner && wsOwner !== currentUid) {
+    closePendingInvitesPopup();
+    return;
+  }
+
+  const pendingBoxes = getPendingInviteBoxes();
+  if (!pendingBoxes.length) {
+    closePendingInvitesPopup();
+    return;
+  }
+
+  let backdrop = document.getElementById("tasky-invites-popup");
+  if (!backdrop) {
+    backdrop = document.createElement("div");
+    backdrop.id = "tasky-invites-popup";
+    backdrop.className = "tasky-invite-popup-backdrop";
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-labelledby", "tasky-invite-popup-title");
+    backdrop.addEventListener("click", (event) => {
+      if (event.target === backdrop) dismissCurrentInvitesPopup();
+    });
+    document.body.appendChild(backdrop);
+  }
+
+  if (!invitesPopupEscHandler) {
+    invitesPopupEscHandler = (event) => {
+      if (event.key === "Escape") dismissCurrentInvitesPopup();
+    };
+    document.addEventListener("keydown", invitesPopupEscHandler);
+  }
+
+  const count = pendingBoxes.length;
+  const titleText = count === 1
+    ? "Invitación a casilla compartida"
+    : `Tienes ${count} invitaciones pendientes`;
+
+  backdrop.innerHTML =
+    '<div class="tasky-invite-popup-card">' +
+      '<div class="tasky-invite-popup-head">' +
+        '<div class="tasky-invite-popup-icon" aria-hidden="true">👥</div>' +
+        '<div class="tasky-invite-popup-titles">' +
+          `<h3 id="tasky-invite-popup-title" class="tasky-invite-popup-title">${escapeHtml(titleText)}</h3>` +
+          '<p class="tasky-invite-popup-sub">Acepta para ver estas casillas y colaborar en tiempo real desde tu tablero.</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="tasky-invite-list"></div>' +
+      '<div class="tasky-invite-popup-foot">' +
+        '<button type="button" class="tasky-invite-later-btn">Más tarde</button>' +
+      '</div>' +
+    '</div>';
+
+  const listEl = backdrop.querySelector(".tasky-invite-list");
+  pendingBoxes.forEach((sbox) => {
+    const owner = getMemberInfoByUid(sbox.ownerUid);
+    const pendingCount = (Array.isArray(sbox.tasks) ? sbox.tasks : []).filter(t => !t.done).length;
+    const tasksLabel = pendingCount === 1 ? "1 tarea pendiente" : `${pendingCount} tareas pendientes`;
+
+    const row = document.createElement("div");
+    row.className = "tasky-invite-item";
+    row.innerHTML =
+      '<div class="tasky-invite-item-info">' +
+        `<div class="tasky-invite-box-name">${escapeHtml(sbox.name || "Casilla compartida")}</div>` +
+        `<div class="tasky-invite-box-meta">${escapeHtml(owner.emoji || "👤")} Te invitó <strong>${escapeHtml(owner.name)}</strong> · ${escapeHtml(tasksLabel)}</div>` +
+      '</div>' +
+      '<div class="tasky-invite-item-actions">' +
+        '<button type="button" class="tasky-invite-accept-btn">✓ Aceptar</button>' +
+        '<button type="button" class="tasky-invite-reject-btn">Rechazar</button>' +
+      '</div>';
+
+    const acceptBtn = row.querySelector(".tasky-invite-accept-btn");
+    const rejectBtn = row.querySelector(".tasky-invite-reject-btn");
+    const setBusy = (busy) => {
+      acceptBtn.disabled = busy;
+      rejectBtn.disabled = busy;
+    };
+
+    acceptBtn.addEventListener("click", async () => {
+      setBusy(true);
+      await respondToSharedBoxInvite(sbox, true);
+      maybeShowPendingInvitesPopup();
+    });
+    rejectBtn.addEventListener("click", async () => {
+      setBusy(true);
+      await respondToSharedBoxInvite(sbox, false);
+      maybeShowPendingInvitesPopup();
+    });
+
+    listEl.appendChild(row);
+  });
+
+  backdrop.querySelector(".tasky-invite-later-btn").addEventListener("click", dismissCurrentInvitesPopup);
+
+  window.requestAnimationFrame(() => {
+    backdrop.classList.add("is-open");
+  });
+}
+
+function schedulePendingInvitesPopupCheck() {
+  if (invitesPopupTimer) window.clearTimeout(invitesPopupTimer);
+  invitesPopupTimer = window.setTimeout(() => {
+    invitesPopupTimer = null;
+    maybeShowPendingInvitesPopup();
+  }, 450);
 }
 
 /* --------------------------------------------------------------------------
@@ -1072,6 +1275,8 @@ function stopListeners() {
   notificationsList = [];
   knownNotifIds.clear();
   notifInitialLoaded = false;
+  dismissedInviteIdsThisSession.clear();
+  closePendingInvitesPopup();
 }
 
 function startCollabForUser(detail) {
@@ -1148,9 +1353,16 @@ function startCollabForUser(detail) {
     where("invitedUids", "array-contains", currentUid)
   );
   unsubSharedInvited = onSnapshot(invitedQ, (snap) => {
+    const invitedIds = new Set();
     snap.forEach((docSnap) => {
+      invitedIds.add(docSnap.id);
       sharedBoxesById.set(docSnap.id, { id: docSnap.id, ...(docSnap.data() || {}) });
     });
+    Array.from(sharedBoxesById.entries()).forEach(([id, data]) => {
+      const stillMember = Array.isArray(data.memberUids) && data.memberUids.includes(currentUid);
+      if (!invitedIds.has(id) && !stillMember) sharedBoxesById.delete(id);
+    });
+    schedulePendingInvitesPopupCheck();
   }, () => {});
 
   window.setTimeout(runSmartDailyNotifications, 3500);
