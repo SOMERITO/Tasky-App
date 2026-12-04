@@ -2427,3 +2427,229 @@ html[data-theme="dark"] .tasky-invite-later-btn:hover {
     min-height: 42px;
   }
 }
+/* --------------------------------------------------------------------------
+   17. Pop-up arrastrable para capturar casilla (Todas / P1 / P2 / P3)
+   -------------------------------------------------------------------------- */
+.tasky-capture-popover {
+  position: fixed;
+  z-index: 12060;
+  width: min(330px, calc(100vw - 24px));
+  border-radius: 18px;
+  padding: 12px 12px 13px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tasky-capture-popover.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.tasky-capture-drag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 4px 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.tasky-capture-drag-head.is-dragging {
+  cursor: grabbing;
+}
+
+.tasky-capture-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tasky-capture-grip {
+  color: var(--text-secondary, #64748b);
+  font-weight: 800;
+  font-size: 0.92rem;
+  letter-spacing: -1px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.tasky-capture-head-titles {
+  min-width: 0;
+}
+
+.tasky-capture-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--text, #0f172a);
+  line-height: 1.2;
+}
+
+.tasky-capture-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary, #64748b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+}
+
+.tasky-capture-close-btn {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: none;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-secondary, #475569);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.tasky-capture-close-btn:hover {
+  background: rgba(15, 23, 42, 0.12);
+  transform: scale(1.04);
+}
+
+.tasky-capture-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tasky-capture-opt-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--surface-muted, #f8fafc);
+  color: var(--text, #0f172a);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.tasky-capture-opt-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(99, 102, 241, 0.36);
+  background: #ffffff;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+}
+
+.tasky-capture-opt-btn:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.tasky-capture-opt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tasky-capture-opt-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.tasky-capture-opt-dot.is-all {
+  background: linear-gradient(135deg, #6366f1, #3b82f6);
+}
+
+.tasky-capture-opt-dot.is-p1 {
+  background: #dc2626;
+}
+
+.tasky-capture-opt-dot.is-p2 {
+  background: #eab308;
+}
+
+.tasky-capture-opt-dot.is-p3 {
+  background: #16a34a;
+}
+
+.tasky-capture-opt-count {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+  color: var(--text-secondary, #475569);
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-theme="dark"] .tasky-capture-popover {
+  background: rgba(22, 27, 46, 0.96);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+}
+
+html[data-theme="dark"] .tasky-capture-drag-head {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-theme="dark"] .tasky-capture-close-btn {
+  background: rgba(255, 255, 255, 0.09);
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .tasky-capture-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="dark"] .tasky-capture-opt-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #f1f5f9;
+}
+
+html[data-theme="dark"] .tasky-capture-opt-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+html[data-theme="dark"] .tasky-capture-opt-count {
+  background: rgba(255, 255, 255, 0.10);
+  color: #cbd5e1;
+}
+
+@media (max-width: 640px) {
+  .tasky-capture-opt-btn {
+    min-height: 44px;
+    padding: 10px 13px;
+  }
+
+  .tasky-capture-close-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
