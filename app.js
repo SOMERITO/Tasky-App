@@ -7778,11 +7778,13 @@ function clearInlineDraft(boxId) {
 
       const captureBoxBtn = card.querySelector('[data-box-action="capture-box"]');
       if (captureBoxBtn) {
-        captureBoxBtn.addEventListener("click", async () => {
+        const executeBoxCapture = async (priorityFilter = 0) => {
           if (captureBoxBtn.disabled) return;
           captureBoxBtn.disabled = true;
           captureBoxBtn.setAttribute("aria-busy", "true");
           let imageBlob = null;
+          const filterTag = [1, 2, 3].includes(Number(priorityFilter)) ? `-p${priorityFilter}` : "";
+          const filterLabel = [1, 2, 3].includes(Number(priorityFilter)) ? ` (Prioridad ${priorityFilter})` : "";
 
           const downloadCapturedImage = blob => {
             const safeBoxName = String(box.name || "casilla")
@@ -7794,7 +7796,7 @@ function clearInlineDraft(boxId) {
             const objectUrl = URL.createObjectURL(blob);
             const downloadLink = document.createElement("a");
             downloadLink.href = objectUrl;
-            downloadLink.download = "tasky-" + safeBoxName + ".png";
+            downloadLink.download = "tasky-" + safeBoxName + filterTag + ".png";
             document.body.appendChild(downloadLink);
             downloadLink.click();
             downloadLink.remove();
@@ -7802,8 +7804,7 @@ function clearInlineDraft(boxId) {
           };
 
           try {
-            // Render a compact share image from this casilla's live DOM and visible rows.
-            const canvas = createFastBoxSnapshotCanvas(card, box, visibleTasks);
+            const canvas = createFastBoxSnapshotCanvas(card, box, visibleTasks, { priorityFilter });
             imageBlob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
             if (!imageBlob) throw new Error("No se pudo generar la imagen PNG.");
 
@@ -7813,7 +7814,7 @@ function clearInlineDraft(boxId) {
                 await navigator.clipboard.write([
                   new window.ClipboardItem({ "image/png": imageBlob })
                 ]);
-                showToast("📸 Imagen de " + box.name + " copiada. Ya puedes pegarla en WhatsApp.");
+                showToast("📸 Imagen de " + box.name + filterLabel + " copiada. Ya puedes pegarla en WhatsApp.");
               } catch (clipboardError) {
                 downloadCapturedImage(imageBlob);
                 showToast("El navegador no permitió copiar la imagen; la descargué en PNG para que puedas compartirla.", true);
@@ -7834,6 +7835,14 @@ function clearInlineDraft(boxId) {
             captureBoxBtn.disabled = false;
             captureBoxBtn.removeAttribute("aria-busy");
           }
+        };
+
+        captureBoxBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          if (captureBoxBtn.disabled) return;
+          openBoxCapturePicker(captureBoxBtn, card, box, visibleTasks, (selectedFilter) => {
+            executeBoxCapture(selectedFilter);
+          });
         });
       }
 
@@ -9109,7 +9118,158 @@ function clearInlineDraft(boxId) {
 
   // Fast image export: draw only the visible content of one casilla directly
   // onto a canvas. This avoids html2canvas cloning and traversing the whole app.
-  function createFastBoxSnapshotCanvas(card, box, visibleTasks) {
+  let activeBoxCaptureCleanup = null;
+
+  function closeBoxCapturePicker() {
+    if (typeof activeBoxCaptureCleanup === "function") {
+      activeBoxCaptureCleanup();
+      activeBoxCaptureCleanup = null;
+    }
+    const existing = document.getElementById("tasky-capture-picker");
+    if (existing) existing.remove();
+  }
+
+  function openBoxCapturePicker(captureBtn, card, box, visibleTasks, onSelectFilter) {
+    const existing = document.getElementById("tasky-capture-picker");
+    if (existing && existing.dataset.anchorBoxId === String(box.id)) {
+      closeBoxCapturePicker();
+      return;
+    }
+    closeBoxCapturePicker();
+
+    const pendingList = (visibleTasks || []).filter(t => t && !t.done);
+    const allCount = pendingList.length;
+    const p1Count = pendingList.filter(t => getFocusPriorityLevel(t.id) === 1).length;
+    const p2Count = pendingList.filter(t => getFocusPriorityLevel(t.id) === 2).length;
+    const p3Count = pendingList.filter(t => getFocusPriorityLevel(t.id) === 3).length;
+
+    const popover = document.createElement("div");
+    popover.id = "tasky-capture-picker";
+    popover.className = "tasky-capture-popover";
+    popover.dataset.anchorBoxId = String(box.id);
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", "Opciones para capturar casilla");
+
+    const options = [
+      { filter: 0, label: "Todas las tareas", dotClass: "is-all", count: allCount, disabled: false },
+      { filter: 1, label: "Solo Prioridad 1 (P1)", dotClass: "is-p1", count: p1Count, disabled: p1Count === 0 },
+      { filter: 2, label: "Solo Prioridad 2 (P2)", dotClass: "is-p2", count: p2Count, disabled: p2Count === 0 },
+      { filter: 3, label: "Solo Prioridad 3 (P3)", dotClass: "is-p3", count: p3Count, disabled: p3Count === 0 }
+    ];
+
+    popover.innerHTML =
+      '<div class="tasky-capture-drag-head">' +
+        '<div class="tasky-capture-head-left">' +
+          '<span class="tasky-capture-grip" aria-hidden="true">⋮⋮</span>' +
+          '<div class="tasky-capture-head-titles">' +
+            '<div class="tasky-capture-title">Capturar casilla</div>' +
+            `<div class="tasky-capture-sub">${escapeHtml(box.name || "Casilla")}</div>` +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="tasky-capture-close-btn" aria-label="Cerrar opciones de captura">✕</button>' +
+      '</div>' +
+      '<div class="tasky-capture-options"></div>';
+
+    const optionsWrap = popover.querySelector(".tasky-capture-options");
+    options.forEach(opt => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tasky-capture-opt-btn";
+      btn.disabled = opt.disabled;
+      btn.innerHTML =
+        '<span class="tasky-capture-opt-label">' +
+          `<span class="tasky-capture-opt-dot ${opt.dotClass}" aria-hidden="true"></span>` +
+          `<span>${escapeHtml(opt.label)}</span>` +
+        '</span>' +
+        `<span class="tasky-capture-opt-count">${opt.count}</span>`;
+      btn.addEventListener("click", () => {
+        closeBoxCapturePicker();
+        onSelectFilter(opt.filter);
+      });
+      optionsWrap.appendChild(btn);
+    });
+
+    document.body.appendChild(popover);
+
+    // Posicionar cerca del botón de cámara dentro del viewport
+    const anchorRect = captureBtn.getBoundingClientRect();
+    const popRect = popover.getBoundingClientRect();
+    const margin = 10;
+    let initLeft = window.innerWidth <= 520
+      ? Math.round((window.innerWidth - popRect.width) / 2)
+      : Math.round(anchorRect.right - popRect.width);
+    let initTop = Math.round(anchorRect.bottom + 8);
+    if (initTop + popRect.height > window.innerHeight - margin) {
+      initTop = Math.max(margin, Math.round(anchorRect.top - popRect.height - 8));
+    }
+    initLeft = Math.max(margin, Math.min(initLeft, window.innerWidth - popRect.width - margin));
+    initTop = Math.max(margin, Math.min(initTop, window.innerHeight - popRect.height - margin));
+    popover.style.left = `${initLeft}px`;
+    popover.style.top = `${initTop}px`;
+
+    // Arrastre suave con mouse o dedo desde la cabecera
+    const dragHead = popover.querySelector(".tasky-capture-drag-head");
+    const closeBtn = popover.querySelector(".tasky-capture-close-btn");
+    let dragState = null;
+
+    const onPointerMove = (e) => {
+      if (!dragState) return;
+      const curRect = popover.getBoundingClientRect();
+      const dx = e.clientX - dragState.startX;
+      const dy = e.clientY - dragState.startY;
+      const nextLeft = Math.max(8, Math.min(dragState.origLeft + dx, window.innerWidth - curRect.width - 8));
+      const nextTop = Math.max(8, Math.min(dragState.origTop + dy, window.innerHeight - curRect.height - 8));
+      popover.style.left = `${Math.round(nextLeft)}px`;
+      popover.style.top = `${Math.round(nextTop)}px`;
+    };
+
+    const endDrag = () => {
+      if (!dragState) return;
+      dragState = null;
+      dragHead.classList.remove("is-dragging");
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", endDrag);
+      window.removeEventListener("pointercancel", endDrag);
+    };
+
+    dragHead.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".tasky-capture-close-btn")) return;
+      if (e.button && e.button !== 0) return;
+      e.preventDefault();
+      const rect = popover.getBoundingClientRect();
+      dragState = { startX: e.clientX, startY: e.clientY, origLeft: rect.left, origTop: rect.top };
+      dragHead.classList.add("is-dragging");
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", endDrag);
+      window.addEventListener("pointercancel", endDrag);
+    });
+
+    closeBtn.addEventListener("click", closeBoxCapturePicker);
+
+    const onOutsideDown = (e) => {
+      if (!popover.contains(e.target) && !captureBtn.contains(e.target)) {
+        closeBoxCapturePicker();
+      }
+    };
+    const onEscDown = (e) => {
+      if (e.key === "Escape") closeBoxCapturePicker();
+    };
+    window.setTimeout(() => {
+      document.addEventListener("pointerdown", onOutsideDown);
+      document.addEventListener("keydown", onEscDown);
+    }, 0);
+
+    activeBoxCaptureCleanup = () => {
+      endDrag();
+      document.removeEventListener("pointerdown", onOutsideDown);
+      document.removeEventListener("keydown", onEscDown);
+    };
+
+    window.requestAnimationFrame(() => popover.classList.add("is-open"));
+  }
+
+  function createFastBoxSnapshotCanvas(card, box, visibleTasks, options = {}) {
+    const priorityFilter = options && [1, 2, 3].includes(Number(options.priorityFilter)) ? Number(options.priorityFilter) : 0;
     const cardRect = card.getBoundingClientRect();
     const baseWidth = Math.max(360, Math.ceil(cardRect.width));
     const outerPad = 18;
@@ -9124,11 +9284,11 @@ function clearInlineDraft(boxId) {
     const titleText = [
       titleEmoji ? titleEmoji.textContent.trim() : "",
       titleName ? titleName.textContent.trim() : (titleElement ? titleElement.textContent.trim() : String(box.name || ""))
-    ].filter(Boolean).join(" ");
+    ].filter(Boolean).join(" ") + (priorityFilter ? " · P" + priorityFilter : "");
 
     const countElement = card.querySelector(".box-pending-count-box");
     const countStyle = countElement ? getComputedStyle(countElement) : null;
-    const countText = countElement ? countElement.textContent.trim() : String((visibleTasks || []).filter(task => !task.done).length);
+    let countText = countElement ? countElement.textContent.trim() : String((visibleTasks || []).filter(task => !task.done).length);
     const countWidth = countElement ? Math.max(38, countElement.getBoundingClientRect().width) : 42;
     const countHeight = countElement ? Math.max(38, countElement.getBoundingClientRect().height) : 42;
 
@@ -9138,9 +9298,15 @@ function clearInlineDraft(boxId) {
     const progressLabelStyle = progressLabel ? getComputedStyle(progressLabel) : null;
     const progressBarStyle = progressBar ? getComputedStyle(progressBar) : null;
     const progressFill = progressBar ? progressBar.querySelector(".box-progress-fill") : null;
-    const progressRatio = progressBar && progressFill && progressBar.getBoundingClientRect().width > 0
-      ? Math.max(0, Math.min(1, progressFill.getBoundingClientRect().width / progressBar.getBoundingClientRect().width))
-      : 0;
+    let progressRatio = 0;
+    if (progressBar && progressFill) {
+      const progressBarWidthRect = progressBar.getBoundingClientRect().width;
+      if (progressBarWidthRect > 0) {
+        progressRatio = Math.max(0, Math.min(1, progressFill.getBoundingClientRect().width / progressBarWidthRect));
+      } else {
+        progressRatio = Math.max(0, Math.min(1, (parseFloat(progressFill.style.width) || 0) / 100));
+      }
+    }
 
     // Read the rows that are actually rendered inside this casilla first.
     // This mirrors the current UI exactly and avoids losing rows if the render
@@ -9170,11 +9336,15 @@ function clearInlineDraft(boxId) {
     const stateTasks = (visibleTasks || [])
       .filter(task => task && !task.done)
       .map(task => ({ task, row: null }));
-    // For an expanded casilla, prefer actual live DOM rows; use visible task data
-    // only as a fallback. A folded casilla correctly exports no hidden tasks.
-    const tasksToRender = card.classList.contains("collapsed")
-      ? []
-      : (domTasks.length ? domTasks : stateTasks);
+    const baseTasksToRender = (!card.classList.contains("collapsed") && domTasks.length)
+      ? domTasks
+      : stateTasks;
+    const tasksToRender = priorityFilter
+      ? baseTasksToRender.filter(entry => getFocusPriorityLevel(entry.task.id) === priorityFilter)
+      : baseTasksToRender;
+    if (priorityFilter > 0) {
+      countText = String(tasksToRender.length);
+    }
 
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -9299,20 +9469,19 @@ function clearInlineDraft(boxId) {
     const taskLayouts = [];
     tasksToRender.forEach(({ task, row }) => {
       const titleNode = row ? row.querySelector(".task-title") : null;
-      const titleNodeStyle = titleNode ? getComputedStyle(titleNode) : titleStyle;
-      const fontSize = parsePx(titleNodeStyle.fontSize, 16);
-      const lineHeight = parsePx(titleNodeStyle.lineHeight, fontSize * 1.4);
-      const font = (titleNodeStyle.fontWeight || "600") + " " + fontSize + "px " + (titleNodeStyle.fontFamily || titleStyle.fontFamily);
+      const titleNodeStyle = titleNode ? getComputedStyle(titleNode) : null;
+      const fontSize = titleNodeStyle ? parsePx(titleNodeStyle.fontSize, 15) : 15;
+      const lineHeight = titleNodeStyle ? parsePx(titleNodeStyle.lineHeight, fontSize * 1.4) : Math.round(fontSize * 1.4);
+      const font = (titleNodeStyle ? (titleNodeStyle.fontWeight || "600") : "600") + " " + fontSize + "px " + ((titleNodeStyle && titleNodeStyle.fontFamily) || titleStyle.fontFamily);
       const titleXOffset = 58;
       const titleMaxWidth = Math.max(100, baseWidth - innerPad * 2 - titleXOffset - 16);
       const lines = wrapText(task.title || "", font, titleMaxWidth);
       const descriptionNode = row ? row.querySelector(".task-description") : null;
       const descriptionText = String(task.description || (descriptionNode ? descriptionNode.textContent : "") || "").trim();
-      const descriptionStyle = descriptionNode ? getComputedStyle(descriptionNode) : titleNodeStyle;
-      const descriptionFontSize = parsePx(descriptionStyle.fontSize, Math.max(12, fontSize * 0.78));
-      const descriptionLineHeight = parsePx(descriptionStyle.lineHeight, descriptionFontSize * 1.45);
-      const descriptionFont = (descriptionStyle.fontWeight || "500") + " " + descriptionFontSize + "px " +
-        (descriptionStyle.fontFamily || titleNodeStyle.fontFamily || titleStyle.fontFamily);
+      const descriptionStyle = descriptionNode ? getComputedStyle(descriptionNode) : null;
+      const descriptionFontSize = descriptionStyle ? parsePx(descriptionStyle.fontSize, 12.5) : 12.5;
+      const descriptionLineHeight = descriptionStyle ? parsePx(descriptionStyle.lineHeight, descriptionFontSize * 1.45) : Math.round(descriptionFontSize * 1.45);
+      const descriptionFont = (descriptionStyle ? (descriptionStyle.fontWeight || "500") : "500") + " " + descriptionFontSize + "px " + ((descriptionStyle && descriptionStyle.fontFamily) || titleStyle.fontFamily);
       let descriptionLines = descriptionText
         ? wrapText(descriptionText, descriptionFont, titleMaxWidth)
         : [];
@@ -9467,6 +9636,7 @@ function clearInlineDraft(boxId) {
 
     // Export only current, visible pending tasks. No date badges or action buttons.
     let rowY = taskStartY;
+    const isDarkTheme = document.documentElement.dataset.theme === "dark";
     taskLayouts.forEach(layout => {
       const rowX = outerPad + innerPad;
       const rowWidth = baseWidth - innerPad * 2;
@@ -9475,8 +9645,8 @@ function clearInlineDraft(boxId) {
       drawRoundedRect(
         rowX, rowY, rowWidth, layout.rowHeight,
         rowStyle ? parsePx(rowStyle.borderTopLeftRadius, 14) : 14,
-        rowStyle ? (rowStyle.backgroundColor || "#ffffff") : "#ffffff",
-        rowStyle ? (rowStyle.borderColor || "rgba(15,23,42,0.08)") : "rgba(15,23,42,0.08)",
+        rowStyle ? (rowStyle.backgroundColor || "#ffffff") : (isDarkTheme ? "#1e293b" : "#ffffff"),
+        rowStyle ? (rowStyle.borderColor || "rgba(15,23,42,0.08)") : (isDarkTheme ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)"),
         rowStyle ? Math.max(1, parsePx(rowStyle.borderTopWidth, 1)) : 1
       );
 
@@ -9490,27 +9660,27 @@ function clearInlineDraft(boxId) {
       }
 
       const checkElement = layout.row && layout.row.querySelector(".task-check-circle");
-      const checkStyle = getComputedStyle(checkElement || layout.row || card);
+      const checkStyle = checkElement ? getComputedStyle(checkElement) : null;
       const checkX = rowX + 27;
       const checkY = rowY + layout.rowHeight / 2;
       ctx.beginPath();
       ctx.arc(checkX, checkY, 10, 0, Math.PI * 2);
       ctx.lineWidth = 2;
-      ctx.strokeStyle = checkStyle.borderColor || "rgba(15,23,42,0.24)";
+      ctx.strokeStyle = checkStyle ? (checkStyle.borderColor || "rgba(15,23,42,0.24)") : (isDarkTheme ? "rgba(255,255,255,0.32)" : "rgba(15,23,42,0.24)");
       ctx.stroke();
 
       const totalTextHeight = layout.textContentHeight + layout.statusGap + layout.statusSlotHeight;
       const textY = rowY + Math.max(6, (layout.rowHeight - totalTextHeight) / 2);
       const taskTitleColor = layout.row
         ? getComputedStyle(layout.row.querySelector(".task-title") || layout.row).color
-        : getComputedStyle(card).color;
+        : (isDarkTheme ? "#f1f5f9" : "#0f172a");
       drawLines(layout.lines, titleXInRow, textY, layout.lineHeight,
         taskTitleColor, layout.font, layout.titleMaxWidth);
       if (layout.descriptionLines.length) {
         const descriptionY = textY + layout.lines.length * layout.lineHeight + layout.descriptionGap;
         const descriptionColor = layout.row && layout.row.querySelector(".task-description")
           ? getComputedStyle(layout.row.querySelector(".task-description")).color
-          : "#64748b";
+          : (isDarkTheme ? "#94a3b8" : "#64748b");
         drawLines(layout.descriptionLines, titleXInRow, descriptionY,
           layout.descriptionLineHeight, descriptionColor, layout.descriptionFont, layout.titleMaxWidth);
       }
