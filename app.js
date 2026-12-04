@@ -6304,6 +6304,50 @@ function isTaskDuplicateWithinBox(task) {
     return label;
   }
 
+  const COMPLETION_MONTH_NAMES = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+  ];
+
+  function getEffectiveCompletionEvents() {
+    const today = getTodayISO();
+    const events = normalizeCompletionLog(appState.data.completionLog).filter(event => !event.reversed);
+    const knownKeys = new Set(events.map(event => `${String(event.taskId)}::${String(event.completedDate).slice(0, 10)}`));
+    const boxesById = new Map((appState.data.boxes || []).map(box => [String(box.id), box]));
+
+    (appState.data.tasks || []).forEach(task => {
+      if (!task || !task.done) return;
+      const completedDate = String(task.completedDate || today).slice(0, 10);
+      const key = `${String(task.id)}::${completedDate}`;
+      if (knownKeys.has(key)) return;
+      knownKeys.add(key);
+      const box = boxesById.get(String(task.boxId));
+      events.push({
+        id: completionEventId(task.id, completedDate),
+        taskId: String(task.id),
+        title: String(task.title || "Tarea sin título"),
+        boxId: String(task.boxId || ""),
+        boxName: box ? String(box.name || "CASILLA") : "Casilla no disponible",
+        completedDate,
+        completedAt: Number(task.updatedAt) || Date.now(),
+        updatedAt: Number(task.updatedAt) || Date.now(),
+        frequency: String(task.frequency || "once"),
+        reversed: false,
+        timeKnown: false
+      });
+    });
+
+    return events;
+  }
+
+  function formatCompletionMonthLabel(monthKey, includeYear = false) {
+    const parts = String(monthKey || "").split("-");
+    const year = parts[0] || "";
+    const monthIndex = Number(parts[1]) - 1;
+    const baseName = COMPLETION_MONTH_NAMES[monthIndex] || monthKey;
+    return includeYear && year ? `${baseName} ${year}` : baseName;
+  }
+
   function updateMetrics() {
     const tasks = appState.data.tasks;
     const boxes = appState.data.boxes;
@@ -6326,9 +6370,17 @@ function isTaskDuplicateWithinBox(task) {
 
     document.getElementById("metric-pending-count").textContent = String(pendingToday);
 
-    const totalDoneNow = tasks.filter(t => t.done).length;
-    const monthlyTotal = (appState.data.monthlyCompletedBase ?? 66) + totalDoneNow;
-    document.getElementById("metric-completed-count").textContent = String(monthlyTotal);
+    const todayIsoForMetrics = getTodayISO();
+    const currentMonthKey = todayIsoForMetrics.slice(0, 7);
+    const currentMonthCount = getEffectiveCompletionEvents().filter(event =>
+      String(event.completedDate || "").slice(0, 7) === currentMonthKey
+    ).length;
+    document.getElementById("metric-completed-count").textContent = String(currentMonthCount);
+    const completedCardSub = document.querySelector("#btn-open-completion-history .metric-sub");
+    if (completedCardSub) {
+      const monthNameLower = formatCompletionMonthLabel(currentMonthKey, false).toLocaleLowerCase("es-PE");
+      completedCardSub.textContent = `Tareas logradas en ${monthNameLower} · Ver registro`;
+    }
 
     const reschedTasks = tasks.filter(t => isTaskRescheduledFuture(t));
     const overdueTasks = tasks.filter(t => isTaskOverdue(t));
@@ -10020,12 +10072,86 @@ function createTaskRowElement(task, box, showOriginBox = false) {
     if (!list || !summary || !rangeLabel) return;
 
     const today = getTodayISO();
+    const currentMonthKey = today.slice(0, 7);
     const weekStart = getLearningWeekStartISO(today);
     const weekEnd = addDaysISO(weekStart, 6);
-    const allEvents = normalizeCompletionLog(appState.data.completionLog).filter(event => !event.reversed);
-    const periodEvents = allEvents.filter(event => completionHistoryPeriod === "today"
-      ? event.completedDate === today
-      : event.completedDate >= weekStart && event.completedDate <= weekEnd);
+    const allEvents = getEffectiveCompletionEvents();
+
+    const monthKeysSet = new Set([currentMonthKey]);
+    allEvents.forEach(event => {
+      const mKey = String(event.completedDate || "").slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(mKey)) monthKeysSet.add(mKey);
+    });
+    const sortedMonthKeys = Array.from(monthKeysSet).sort((a, b) => b.localeCompare(a));
+    const distinctYears = new Set(sortedMonthKeys.map(key => key.slice(0, 4)));
+    const showYearInMonthTab = distinctYears.size > 1;
+
+    const periodOptions = [
+      {
+        value: "today",
+        label: "Hoy",
+        count: allEvents.filter(e => e.completedDate === today).length
+      },
+      {
+        value: "week",
+        label: "Esta semana",
+        count: allEvents.filter(e => e.completedDate >= weekStart && e.completedDate <= weekEnd).length
+      },
+      ...sortedMonthKeys.map(monthKey => ({
+        value: `month:${monthKey}`,
+        label: formatCompletionMonthLabel(monthKey, showYearInMonthTab),
+        count: allEvents.filter(e => String(e.completedDate || "").slice(0, 7) === monthKey).length
+      })),
+      {
+        value: "all",
+        label: "Total",
+        count: allEvents.length
+      }
+    ];
+
+    if (!periodOptions.some(opt => opt.value === completionHistoryPeriod)) {
+      completionHistoryPeriod = "today";
+    }
+
+    const periodSwitch = document.querySelector(".completion-history-period-switch");
+    if (periodSwitch) {
+      periodSwitch.innerHTML = "";
+      periodOptions.forEach(opt => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.completionPeriod = opt.value;
+        const isActive = opt.value === completionHistoryPeriod;
+        btn.classList.toggle("is-active", isActive);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+
+        const textSpan = document.createElement("span");
+        textSpan.textContent = opt.label;
+        const countSpan = document.createElement("span");
+        countSpan.className = "completion-period-count";
+        countSpan.textContent = String(opt.count);
+        btn.appendChild(textSpan);
+        btn.appendChild(countSpan);
+
+        btn.addEventListener("click", () => {
+          completionHistoryPeriod = opt.value;
+          renderCompletionHistory();
+          playUiSound("tap");
+        });
+        periodSwitch.appendChild(btn);
+      });
+    }
+
+    const activeMonthKey = completionHistoryPeriod.startsWith("month:")
+      ? completionHistoryPeriod.slice(6)
+      : "";
+
+    const periodEvents = allEvents.filter(event => {
+      if (completionHistoryPeriod === "today") return event.completedDate === today;
+      if (completionHistoryPeriod === "week") return event.completedDate >= weekStart && event.completedDate <= weekEnd;
+      if (activeMonthKey) return String(event.completedDate || "").slice(0, 7) === activeMonthKey;
+      return true;
+    });
+
     const normalizedQuery = normalizeCompletionSearchText(completionHistorySearchQuery);
     const visibleEvents = periodEvents.filter(event => {
       if (!normalizedQuery) return true;
@@ -10035,10 +10161,22 @@ function createTaskRowElement(task, box, showOriginBox = false) {
       return searchableText.includes(normalizedQuery);
     });
 
-    rangeLabel.textContent = completionHistoryPeriod === "today"
-      ? `Hoy · ${formatLearningDate(today)}`
-      : `${formatLearningDate(weekStart)} – ${formatLearningDate(weekEnd)}`;
-    const periodLabel = completionHistoryPeriod === "today" ? "hoy" : "esta semana";
+    let periodLabel = "hoy";
+    if (completionHistoryPeriod === "today") {
+      rangeLabel.textContent = `Hoy · ${formatLearningDate(today)}`;
+      periodLabel = "hoy";
+    } else if (completionHistoryPeriod === "week") {
+      rangeLabel.textContent = `${formatLearningDate(weekStart)} – ${formatLearningDate(weekEnd)}`;
+      periodLabel = "esta semana";
+    } else if (activeMonthKey) {
+      const monthFullLabel = formatCompletionMonthLabel(activeMonthKey, true);
+      rangeLabel.textContent = monthFullLabel;
+      periodLabel = `en ${formatCompletionMonthLabel(activeMonthKey, showYearInMonthTab).toLocaleLowerCase("es-PE")}`;
+    } else {
+      rangeLabel.textContent = "Historial total acumulado";
+      periodLabel = "en total";
+    }
+
     summary.textContent = normalizedQuery
       ? (visibleEvents.length
         ? `${visibleEvents.length} coincidencia${visibleEvents.length === 1 ? "" : "s"} de ${periodEvents.length} tarea${periodEvents.length === 1 ? "" : "s"} completada${periodEvents.length === 1 ? "" : "s"} ${periodLabel}`
@@ -10052,7 +10190,7 @@ function createTaskRowElement(task, box, showOriginBox = false) {
       const empty = document.createElement("div");
       empty.className = "completion-history-empty";
       empty.textContent = normalizedQuery
-        ? "Prueba con otra palabra o cambia entre Hoy y Esta semana."
+        ? "Prueba con otra palabra o cambia de periodo (Hoy, semana, mes o Total)."
         : "Cuando marques una tarea como completada, aparecerá aquí con su casilla y fecha.";
       list.appendChild(empty);
       return;
@@ -10064,7 +10202,7 @@ function createTaskRowElement(task, box, showOriginBox = false) {
       groups.get(event.completedDate).push(event);
     });
     Array.from(groups.keys()).sort((a, b) => b.localeCompare(a)).forEach(date => {
-      if (completionHistoryPeriod === "week") {
+      if (completionHistoryPeriod !== "today") {
         const heading = document.createElement("h4");
         heading.className = "completion-history-day-heading";
         heading.textContent = date === today ? `Hoy · ${formatLearningDate(date, { year: true })}` : formatLearningDate(date, { year: true });
@@ -13654,17 +13792,7 @@ function createTaskRowElement(task, box, showOriginBox = false) {
         openCompletionHistoryModal();
       });
     }
-    document.querySelectorAll("[data-completion-period]").forEach(button => {
-      button.addEventListener("click", () => {
-        completionHistoryPeriod = button.dataset.completionPeriod === "week" ? "week" : "today";
-        document.querySelectorAll("[data-completion-period]").forEach(option => {
-          option.classList.toggle("is-active", option === button);
-          option.setAttribute("aria-pressed", option === button ? "true" : "false");
-        });
-        renderCompletionHistory();
-        playUiSound("tap");
-      });
-    });
+    // Los botones de periodo del historial se generan dinámicamente en renderCompletionHistory().
 
     const completionSearchInput = document.getElementById("completion-history-search");
     const completionSearchClear = document.getElementById("completion-history-search-clear");
