@@ -2653,3 +2653,61 @@ html[data-theme="dark"] .tasky-capture-opt-count {
     height: 34px;
   }
 }
+/* --------------------------------------------------------------------------
+   18. Filtros por mes y total en el registro de tareas completadas
+   -------------------------------------------------------------------------- */
+.completion-history-toolbar {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.completion-history-period-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  width: 100%;
+}
+
+.completion-history-period-switch button {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 7px 12px;
+}
+
+.completion-period-count {
+  min-width: 20px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  color: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.completion-history-period-switch button.is-active .completion-period-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .completion-period-count {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 640px) {
+  .completion-history-period-switch button {
+    flex: 0 1 auto;
+    min-height: 40px;
+    padding: 8px 11px;
+  }
+}
