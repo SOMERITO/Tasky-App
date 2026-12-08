@@ -745,6 +745,7 @@ function getLocalBoxSnapshot(boxId) {
 }
 
 function openShareModalForBox(boxId, boxTitleFallback) {
+  if (currentWorkspaceId === "leah" || currentRole === "child") return;
   ensureBellAndModals();
   const modal = document.getElementById("tasky-share-modal");
   const titleEl = document.getElementById("tasky-share-modal-title");
@@ -832,6 +833,7 @@ function openShareModalForBox(boxId, boxTitleFallback) {
 
       const tasksToShare = snap && snap.tasks ? snap.tasks : (existingShared && existingShared.tasks ? existingShared.tasks : []);
 
+      const now = Date.now();
       await setDoc(doc(db, "shared_boxes", existingShared ? existingShared.id : sharedBoxId), {
         id: existingShared ? existingShared.id : sharedBoxId,
         sourceBoxId: String(boxId),
@@ -845,7 +847,8 @@ function openShareModalForBox(boxId, boxTitleFallback) {
         invitedUids: allInvited,
         rolesByUid,
         tasks: tasksToShare,
-        updatedAt: Date.now(),
+        tasksUpdatedAt: now,
+        updatedAt: now,
         updatedByUid: currentUid,
         updatedByName: currentName
       }, { merge: true });
@@ -877,7 +880,13 @@ function openShareModalForBox(boxId, boxTitleFallback) {
 }
 
 function injectShareButtonsIntoBoxes() {
-  if (!currentUid || currentRole === "child") return;
+  if (!currentUid) return;
+  // Tasky Leah ya es un espacio familiar compartido entre papá, mamá y Leah;
+  // no mostrar el botón de compartir casillas allí ni para cuentas infantiles (role === "child").
+  if (currentWorkspaceId === "leah" || currentRole === "child") {
+    document.querySelectorAll(".tasky-share-box-btn, .tasky-shared-owner-pill").forEach(el => el.remove());
+    return;
+  }
   const boxCards = document.querySelectorAll("#boxes-container .box-card[data-box-id]");
   boxCards.forEach((card) => {
     const boxId = card.dataset.boxId;
@@ -969,6 +978,7 @@ function scheduleOwnerBoxesSyncToCloud() {
           name: String(snap.box.name || sbox.name).toUpperCase(),
           emoji: String(snap.box.emoji || sbox.emoji || ""),
           tasks: snap.tasks,
+          tasksUpdatedAt: now,
           updatedAt: now,
           updatedByUid: currentUid,
           updatedByName: currentName
@@ -991,21 +1001,29 @@ function scheduleOwnerBoxesSyncToCloud() {
 function applyCollaboratorUpdateToOwnerBox(sbox) {
   if (!isOwnedInCurrentWorkspace(sbox)) return;
   if (sbox.updatedByUid === currentUid) return;
-  const version = Number(sbox.updatedAt || 0);
-  if (version <= Number(lastAppliedSharedVersion.get(sbox.id) || 0)) return;
+  const taskVersion = Number(sbox.tasksUpdatedAt || 0);
+  // Ignorar actualizaciones que solo cambiaron miembros/invitaciones sin modificar tareas.
+  if (!taskVersion || taskVersion <= Number(lastAppliedSharedVersion.get(sbox.id) || 0)) return;
 
+  const incomingTasks = Array.isArray(sbox.tasks) ? sbox.tasks : [];
   const snap = getLocalBoxSnapshot(sbox.sourceBoxId);
-  if (snap && tasksFingerprint(snap.tasks) === tasksFingerprint(sbox.tasks || [])) {
-    lastAppliedSharedVersion.set(sbox.id, version);
+  const existingBoxTasks = snap && Array.isArray(snap.tasks) ? snap.tasks : [];
+  // Candado anti-vaciado: un documento compartido vacío nunca puede borrar una casilla con tareas.
+  if (incomingTasks.length === 0 && existingBoxTasks.length > 0) {
+    lastAppliedSharedVersion.set(sbox.id, taskVersion);
+    return;
+  }
+  if (snap && tasksFingerprint(existingBoxTasks) === tasksFingerprint(incomingTasks)) {
+    lastAppliedSharedVersion.set(sbox.id, taskVersion);
     return;
   }
 
-  lastAppliedSharedVersion.set(sbox.id, version);
+  lastAppliedSharedVersion.set(sbox.id, taskVersion);
   window.dispatchEvent(new CustomEvent("tasky:apply-shared-box-from-collab", {
     detail: {
       boxId: String(sbox.sourceBoxId),
-      tasks: Array.isArray(sbox.tasks) ? sbox.tasks : [],
-      updatedAt: version
+      tasks: incomingTasks,
+      updatedAt: taskVersion
     }
   }));
 }
@@ -1202,9 +1220,11 @@ async function addSharedTask(sbox, title) {
     createdByName: currentName
   };
   const nextTasks = [...(sbox.tasks || []), newTask];
+  const now = Date.now();
   await updateDoc(doc(db, "shared_boxes", sbox.id), {
     tasks: nextTasks,
-    updatedAt: Date.now(),
+    tasksUpdatedAt: now,
+    updatedAt: now,
     updatedByUid: currentUid,
     updatedByName: currentName
   });
@@ -1219,9 +1239,11 @@ async function toggleSharedTask(sbox, targetTask, isChildInBox) {
     }
     return { ...t, done: !t.done, pendingReview: false, updatedAt: Date.now() };
   });
+  const now = Date.now();
   await updateDoc(doc(db, "shared_boxes", sbox.id), {
     tasks: nextTasks,
-    updatedAt: Date.now(),
+    tasksUpdatedAt: now,
+    updatedAt: now,
     updatedByUid: currentUid,
     updatedByName: currentName
   });
@@ -1243,9 +1265,11 @@ async function editSharedTask(sbox, targetTask) {
   const nextTasks = (sbox.tasks || []).map(t =>
     t.id === targetTask.id ? { ...t, title: trimmed, updatedAt: Date.now() } : t
   );
+  const now = Date.now();
   await updateDoc(doc(db, "shared_boxes", sbox.id), {
     tasks: nextTasks,
-    updatedAt: Date.now(),
+    tasksUpdatedAt: now,
+    updatedAt: now,
     updatedByUid: currentUid,
     updatedByName: currentName
   });
@@ -1254,9 +1278,11 @@ async function editSharedTask(sbox, targetTask) {
 
 async function deleteSharedTask(sbox, targetTask) {
   const nextTasks = (sbox.tasks || []).filter(t => t.id !== targetTask.id);
+  const now = Date.now();
   await updateDoc(doc(db, "shared_boxes", sbox.id), {
     tasks: nextTasks,
-    updatedAt: Date.now(),
+    tasksUpdatedAt: now,
+    updatedAt: now,
     updatedByUid: currentUid,
     updatedByName: currentName
   });
