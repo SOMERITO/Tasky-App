@@ -2711,3 +2711,12 @@ html[data-theme="dark"] .completion-period-count {
     padding: 8px 11px;
   }
 }
+/* --------------------------------------------------------------------------
+   19. Ocultar controles de compartir casilla en Tasky Leah y cuentas infantiles
+   -------------------------------------------------------------------------- */
+html[data-tasky-workspace="leah"] .tasky-share-box-btn,
+html[data-tasky-workspace="leah"] .tasky-shared-owner-pill,
+html[data-tasky-role="child"] .tasky-share-box-btn,
+html[data-tasky-role="child"] .tasky-shared-owner-pill {
+  display: none !important;
+}
