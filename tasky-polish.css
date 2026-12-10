@@ -2740,10 +2740,11 @@ html[data-tasky-role="child"] .tasky-shared-owner-pill {
     min-width: 0 !important;
   }
 
+  html.tasky-greeting-scrolled .top-navbar .tasky-welcome.brand-workspace-welcome,
+  html.tasky-greeting-scrolled .top-navbar .tasky-welcome,
+  .top-navbar .tasky-welcome.brand-workspace-welcome,
   .top-navbar .brand-workspace-welcome,
-  .top-navbar.is-scrolled .brand-workspace-welcome,
-  .top-navbar .tasky-welcome,
-  .top-navbar.is-scrolled .tasky-welcome {
+  .top-navbar .tasky-welcome {
     display: none !important;
   }
 
